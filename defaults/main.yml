@@ -1,0 +1,33 @@
+---
+# Grupos del inventario: un servidor (LDAP, NFS, slurmctld) y los nodos de calculo
+cluster_grupo_servidor: servidor
+cluster_grupo_nodos: nodos
+
+# Nombre del alumno: dominio LDAP y prefijo de los usuarios (nombre_XX)
+cluster_nombre: jdominguez
+cluster_red: 172.16.0.0/16
+cluster_num_usuarios: 30
+
+# LDAP
+ldap_servidor: "{{ groups[cluster_grupo_servidor][0] }}"
+ldap_dominio: "ldap.{{ cluster_nombre }}.local"
+ldap_base: "dc=ldap,dc={{ cluster_nombre }},dc=local"
+ldap_admin_dn: "cn=admin,{{ ldap_base }}"
+ldap_admin_password: ldapadmin
+ldap_organizacion: "{{ cluster_nombre }}"
+
+# NFS / autofs
+nfs_home: /home
+nfs_apps: /export/apps
+
+# Slurm
+slurm_cluster: cluster
+slurm_colas:
+  - nombre: dominguez1
+    nodos: compute-0-1
+    defecto: false
+  - nombre: dominguez2
+    nodos: compute-0-[2-3]
+    defecto: true
+# Fraccion de la RAM de cada nodo que se declara a Slurm
+slurm_fraccion_memoria: 0.8

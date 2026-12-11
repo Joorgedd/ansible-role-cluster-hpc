@@ -1,0 +1,75 @@
+---
+- name: Respuestas de debconf para nslcd
+  ansible.builtin.debconf:
+    name: "{{ item.p }}"
+    question: "{{ item.q }}"
+    value: "{{ item.v }}"
+    vtype: "{{ item.t }}"
+  loop:
+    - { p: nslcd, q: nslcd/ldap-uris, v: "ldap://{{ ldap_servidor }}", t: string }
+    - { p: nslcd, q: nslcd/ldap-base, v: "{{ ldap_base }}", t: string }
+    - { p: nslcd, q: nslcd/ldap-auth-type, v: none, t: select }
+    - { p: libnss-ldapd, q: libnss-ldapd/nsswitch, v: "passwd, group, shadow", t: multiselect }
+  loop_control:
+    label: "{{ item.q }}"
+
+- name: Instalar el cliente LDAP (nslcd)
+  ansible.builtin.apt:
+    name: [libnss-ldapd, libpam-ldapd, nslcd]
+    state: present
+
+- name: nscd fuera (cachea respuestas negativas)
+  ansible.builtin.apt:
+    name: nscd
+    state: absent
+    purge: true
+
+- name: Configuracion de nslcd
+  ansible.builtin.template:
+    src: nslcd.conf.j2
+    dest: /etc/nslcd.conf
+    owner: root
+    group: nslcd
+    mode: "0640"
+  notify: Reiniciar nslcd
+
+- name: ldap en nsswitch (passwd, group, shadow)
+  ansible.builtin.replace:
+    path: /etc/nsswitch.conf
+    regexp: '^({{ item }}:(?!.*\bldap\b).*)$'
+    replace: '\1 ldap'
+  loop: [passwd, group, shadow]
+  notify: Reiniciar nslcd
+
+- name: Cliente de linea de comandos (ldap.conf)
+  ansible.builtin.copy:
+    dest: /etc/ldap/ldap.conf
+    content: |
+      BASE    {{ ldap_base }}
+      URI     ldap://{{ ldap_servidor }}
+      TLS_CACERT /etc/ssl/certs/ca-certificates.crt
+    mode: "0644"
+
+- name: Existe el perfil AppArmor de unix_chkpwd (Ubuntu 26.04)
+  ansible.builtin.stat:
+    path: /etc/apparmor.d/unix-chkpwd
+  register: perfil_chkpwd
+
+- name: Permitir a unix_chkpwd hablar con nslcd (si no, PAM rechaza a los usuarios LDAP)
+  ansible.builtin.copy:
+    dest: /etc/apparmor.d/local/unix-chkpwd
+    content: |
+      /run/nslcd/socket rw,
+      /att/unix-chkpwd/run/nslcd/socket rw,
+    mode: "0644"
+  when: perfil_chkpwd.stat.exists
+  notify: Recargar AppArmor unix-chkpwd
+
+- name: nslcd arrancado
+  ansible.builtin.systemd:
+    name: nslcd
+    enabled: true
+    state: started
+
+- name: Aplicar ya los cambios del cliente LDAP
+  ansible.builtin.meta: flush_handlers

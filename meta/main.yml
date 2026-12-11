@@ -1,0 +1,23 @@
+---
+galaxy_info:
+  role_name: cluster_hpc
+  namespace: joorgedd
+  author: joorgedd
+  description: >-
+    Cluster HPC en Ubuntu Server - servidor y clientes LDAP (nslcd), homes por NFS
+    montados con autofs, gestor de colas Slurm y Environment Modules.
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - all
+  galaxy_tags:
+    - ldap
+    - nfs
+    - autofs
+    - slurm
+    - hpc
+    - modules
+    - cluster
+dependencies: []

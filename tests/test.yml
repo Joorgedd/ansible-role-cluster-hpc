@@ -1,0 +1,6 @@
+---
+- name: Cluster HPC (LDAP, NFS/autofs, Slurm y Environment Modules)
+  hosts: all
+  become: true
+  roles:
+    - joorgedd.cluster_hpc

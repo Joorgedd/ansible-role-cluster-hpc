@@ -1,0 +1,42 @@
+---
+- name: Instalar Environment Modules
+  ansible.builtin.apt:
+    name: environment-modules
+    state: present
+
+- name: Ruta de modulos compartida por NFS
+  ansible.builtin.lineinfile:
+    path: /etc/environment-modules/modulespath
+    line: "{{ nfs_apps }}/modulefiles"
+    create: true
+    mode: "0644"
+
+- name: Directorios del modulo test
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: ["{{ nfs_apps }}/test/bin", "{{ nfs_apps }}/modulefiles"]
+  when: es_servidor
+
+- name: Programa test.x
+  ansible.builtin.copy:
+    src: test.x
+    dest: "{{ nfs_apps }}/test/bin/test.x"
+    mode: "0755"
+  when: es_servidor
+
+- name: Modulo test
+  ansible.builtin.copy:
+    dest: "{{ nfs_apps }}/modulefiles/test"
+    content: |
+      #%Module1.0
+      proc ModulesHelp { } { puts stderr "Programa de prueba test.x" }
+      module-whatis "test: programa de prueba test.x"
+      prepend-path PATH {{ nfs_apps }}/test/bin
+    mode: "0644"
+  when: es_servidor
+
+- name: Comprobar que cada maquina ve el modulo test
+  ansible.builtin.shell: bash -lc 'module avail -t 2>&1' | grep -x test
+  changed_when: false

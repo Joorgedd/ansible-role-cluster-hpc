@@ -1,0 +1,35 @@
+---
+- name: Reiniciar nslcd
+  ansible.builtin.systemd:
+    name: nslcd
+    state: restarted
+
+- name: Recargar AppArmor unix-chkpwd
+  ansible.builtin.command: apparmor_parser -r -T /etc/apparmor.d/unix-chkpwd
+  changed_when: true
+
+- name: Reexportar NFS
+  ansible.builtin.command: exportfs -ra
+  changed_when: true
+
+- name: Reiniciar autofs
+  ansible.builtin.systemd:
+    name: autofs
+    state: restarted
+
+- name: Reiniciar munge
+  ansible.builtin.systemd:
+    name: munge
+    state: restarted
+
+- name: Reiniciar slurmctld
+  ansible.builtin.systemd:
+    name: slurmctld
+    state: restarted
+  when: inventory_hostname in groups[cluster_grupo_servidor]
+
+- name: Reiniciar slurmd
+  ansible.builtin.systemd:
+    name: slurmd
+    state: restarted
+  when: inventory_hostname in groups[cluster_grupo_nodos]

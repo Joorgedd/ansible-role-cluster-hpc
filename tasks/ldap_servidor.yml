@@ -1,0 +1,84 @@
+---
+- name: Respuestas de debconf para slapd
+  ansible.builtin.debconf:
+    name: slapd
+    question: "{{ item.q }}"
+    value: "{{ item.v }}"
+    vtype: "{{ item.t }}"
+  loop:
+    - { q: slapd/no_configuration, v: "false", t: boolean }
+    - { q: slapd/domain, v: "{{ ldap_dominio }}", t: string }
+    - { q: shared/organization, v: "{{ ldap_organizacion }}", t: string }
+    - { q: slapd/password1, v: "{{ ldap_admin_password }}", t: password }
+    - { q: slapd/password2, v: "{{ ldap_admin_password }}", t: password }
+    - { q: slapd/purge_database, v: "true", t: boolean }
+    - { q: slapd/move_old_database, v: "true", t: boolean }
+  loop_control:
+    label: "{{ item.q }}"
+  no_log: true
+  when: es_servidor
+
+- name: Instalar slapd
+  ansible.builtin.apt:
+    name: slapd
+    state: present
+  when: es_servidor
+
+- name: Comprobar el sufijo del directorio
+  ansible.builtin.shell: >
+    ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -b cn=config "(olcSuffix={{ ldap_base }})" dn | grep -q olcDatabase
+  changed_when: false
+  when: es_servidor
+
+- name: Comprobar la contrasena del administrador
+  ansible.builtin.command: >
+    ldapwhoami -x -H ldapi:/// -D "{{ ldap_admin_dn }}" -w "{{ ldap_admin_password }}"
+  register: bind_admin
+  failed_when: false
+  changed_when: false
+  no_log: true
+  when: es_servidor
+
+- name: Fijar la contrasena del administrador (olcRootPW)
+  ansible.builtin.shell: |
+    ldapmodify -Q -Y EXTERNAL -H ldapi:/// <<EOF
+    dn: olcDatabase={1}mdb,cn=config
+    changetype: modify
+    replace: olcRootPW
+    olcRootPW: $(slappasswd -s '{{ ldap_admin_password }}')
+    EOF
+  no_log: true
+  when: es_servidor and bind_admin.rc != 0
+
+- name: Fichero con la contrasena del administrador
+  ansible.builtin.copy:
+    dest: /root/.ldap.secret
+    content: "{{ ldap_admin_password }}"
+    mode: "0600"
+  no_log: true
+  when: es_servidor
+
+- name: Unidades organizativas usuarios y grupos
+  ansible.builtin.shell: |
+    ldapsearch -x -LLL -H ldapi:/// -b "ou={{ item }},{{ ldap_base }}" -s base dn >/dev/null 2>&1 && exit 0
+    printf 'dn: ou=%s,%s\nobjectClass: organizationalUnit\nou: %s\n' "{{ item }}" "{{ ldap_base }}" "{{ item }}" |
+      ldapadd -x -H ldapi:/// -D "{{ ldap_admin_dn }}" -y /root/.ldap.secret >/dev/null && echo creada
+  register: ou
+  changed_when: "'creada' in ou.stdout"
+  loop: [usuarios, grupos]
+  when: es_servidor
+
+- name: Esquema propio cuota (atributo quotaMB y clase cuotaUsuario)
+  ansible.builtin.shell: |
+    ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -b cn=schema,cn=config "(cn=*cuota)" dn | grep -q cuota && exit 0
+    ldapadd -Q -Y EXTERNAL -H ldapi:/// <<'EOF'
+    dn: cn=cuota,cn=schema,cn=config
+    objectClass: olcSchemaConfig
+    cn: cuota
+    olcAttributeTypes: ( 1.3.6.1.4.1.99999.1.1.1 NAME 'quotaMB' DESC 'Cuota de disco en MB' EQUALITY integerMatch ORDERING integerOrderingMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.27 SINGLE-VALUE )
+    olcObjectClasses: ( 1.3.6.1.4.1.99999.1.2.1 NAME 'cuotaUsuario' DESC 'Clase auxiliar con la cuota' SUP top AUXILIARY MAY ( quotaMB ) )
+    EOF
+    echo cargado
+  register: esquema
+  changed_when: "'cargado' in esquema.stdout"
+  when: es_servidor

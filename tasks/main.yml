@@ -1,0 +1,30 @@
+---
+- name: Variables de rol de cada maquina
+  ansible.builtin.set_fact:
+    es_servidor: "{{ inventory_hostname in groups[cluster_grupo_servidor] }}"
+    es_nodo: "{{ inventory_hostname in groups[cluster_grupo_nodos] }}"
+
+- name: Paquetes base
+  ansible.builtin.apt:
+    name: [ldap-utils, ca-certificates]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Servidor LDAP
+  ansible.builtin.import_tasks: ldap_servidor.yml
+
+- name: Clientes LDAP
+  ansible.builtin.import_tasks: ldap_cliente.yml
+
+- name: NFS y autofs
+  ansible.builtin.import_tasks: nfs.yml
+
+- name: Usuarios del directorio y SSH sin contrasena
+  ansible.builtin.import_tasks: usuarios.yml
+
+- name: Slurm
+  ansible.builtin.import_tasks: slurm.yml
+
+- name: Environment Modules
+  ansible.builtin.import_tasks: modules.yml

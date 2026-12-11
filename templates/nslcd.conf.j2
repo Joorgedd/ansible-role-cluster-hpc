@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+uid nslcd
+gid nslcd
+uri ldap://{{ ldap_servidor }}
+base {{ ldap_base }}
+base passwd ou=usuarios,{{ ldap_base }}
+base shadow ou=usuarios,{{ ldap_base }}
+base group  ou=grupos,{{ ldap_base }}

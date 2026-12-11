@@ -1,0 +1,71 @@
+---
+- name: Configuracion comun de los scripts
+  ansible.builtin.copy:
+    dest: /etc/cluster_hpc.conf
+    content: |
+      CLUSTER_NOMBRE={{ cluster_nombre }}
+      LDAP_BASE={{ ldap_base }}
+    mode: "0644"
+  when: es_servidor
+
+- name: Directorio de trabajo /root/cluster
+  ansible.builtin.file:
+    path: /root/cluster
+    state: directory
+    mode: "0700"
+  when: es_servidor
+
+- name: Scripts de usuarios (generar_usuarios.sh y usuarios_ldap.sh)
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/root/cluster/{{ item }}"
+    mode: "0755"
+  loop: [generar_usuarios.sh, usuarios_ldap.sh]
+  when: es_servidor
+
+- name: Generar {{ cluster_num_usuarios }} usuarios aleatorios (grupos A, B y C)
+  ansible.builtin.command:
+    cmd: ./generar_usuarios.sh -crear {{ cluster_num_usuarios }} -archivo usuarios.dat
+    chdir: /root/cluster
+    creates: /root/cluster/usuarios.dat
+  when: es_servidor
+
+- name: Dar de alta los usuarios en el LDAP con su home
+  ansible.builtin.command:
+    cmd: ./usuarios_ldap.sh -addfileuser usuarios.dat
+    chdir: /root/cluster
+  register: alta
+  changed_when: "'creado' in alta.stdout or 'cambiad' in alta.stdout"
+  when: es_servidor
+
+# ---------- SSH sin contrasena ----------
+- name: Claves de host de todos los nodos conocidas por todos
+  ansible.builtin.template:
+    src: ssh_known_hosts.j2
+    dest: /etc/ssh/ssh_known_hosts
+    mode: "0644"
+
+- name: Cliente SSH sin preguntas dentro del cluster
+  ansible.builtin.copy:
+    dest: /etc/ssh/ssh_config.d/cluster.conf
+    content: |
+      Host compute-0-*
+          StrictHostKeyChecking accept-new
+          LogLevel ERROR
+    mode: "0644"
+
+- name: Par de claves de cada usuario en su home (compartido por NFS)
+  ansible.builtin.shell: |
+    n=0
+    for u in $(ldapsearch -x -LLL -b "ou=usuarios,{{ ldap_base }}" "(objectClass=posixAccount)" uid | awk '/^uid:/{print $2}'); do
+      h=$(getent passwd "$u" | cut -d: -f6)
+      [ -d "$h" ] || continue
+      [ -f "$h/.ssh/id_ed25519" ] && continue
+      runuser -u "$u" -- bash -c 'mkdir -p ~/.ssh && chmod 700 ~/.ssh &&
+        ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519 -C "$(whoami)@cluster" &&
+        cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' && n=$((n+1))
+    done
+    echo "claves creadas: $n"
+  register: claves
+  changed_when: "'claves creadas: 0' not in claves.stdout"
+  when: es_servidor

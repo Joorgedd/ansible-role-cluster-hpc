@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+{% for h in ansible_play_hosts_all %}
+{% if hostvars[h].ansible_ssh_host_key_ed25519_public is defined %}
+{{ h }} ssh-ed25519 {{ hostvars[h].ansible_ssh_host_key_ed25519_public }}
+{% endif %}
+{% endfor %}

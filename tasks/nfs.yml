@@ -1,0 +1,74 @@
+---
+# ---------- servidor NFS ----------
+- name: Instalar el servidor NFS
+  ansible.builtin.apt:
+    name: nfs-kernel-server
+    state: present
+  when: es_servidor
+
+- name: Directorio de aplicaciones compartidas
+  ansible.builtin.file:
+    path: "{{ nfs_apps }}"
+    state: directory
+    mode: "0755"
+  when: es_servidor
+
+- name: Exportar los home y las aplicaciones
+  ansible.builtin.copy:
+    dest: /etc/exports
+    content: |
+      # Gestionado por Ansible (rol joorgedd.cluster_hpc)
+      {{ nfs_home }}        {{ cluster_red }}(rw,sync,no_subtree_check)
+      {{ nfs_apps }} {{ cluster_red }}(ro,sync,no_subtree_check)
+    mode: "0644"
+  when: es_servidor
+  notify: Reexportar NFS
+
+- name: Servidor NFS arrancado
+  ansible.builtin.systemd:
+    name: nfs-server
+    enabled: true
+    state: started
+  when: es_servidor
+
+- name: Aplicar ya las exportaciones
+  ansible.builtin.meta: flush_handlers
+
+# ---------- clientes autofs ----------
+- name: Instalar autofs y el cliente NFS
+  ansible.builtin.apt:
+    name: [nfs-common, autofs]
+    state: present
+  when: es_nodo
+
+- name: Directorio de mapas de autofs
+  ansible.builtin.file:
+    path: /etc/auto.master.d
+    state: directory
+    mode: "0755"
+  when: es_nodo
+
+- name: Mapas de autofs
+  ansible.builtin.copy:
+    dest: "{{ item.dest }}"
+    content: "{{ item.content }}"
+    mode: "0644"
+  loop:
+    - { dest: /etc/auto.master.d/home.autofs, content: "{{ nfs_home }} /etc/auto.home --timeout=600\n" }
+    - { dest: /etc/auto.master.d/apps.autofs, content: "/- /etc/auto.apps --timeout=600\n" }
+    - { dest: /etc/auto.home, content: "*  -fstype=nfs4,rw,hard {{ ldap_servidor }}:{{ nfs_home }}/&\n" }
+    - { dest: /etc/auto.apps, content: "{{ nfs_apps }}  -fstype=nfs4,ro,hard {{ ldap_servidor }}:{{ nfs_apps }}\n" }
+  loop_control:
+    label: "{{ item.dest }}"
+  when: es_nodo
+  notify: Reiniciar autofs
+
+- name: autofs arrancado
+  ansible.builtin.systemd:
+    name: autofs
+    enabled: true
+    state: started
+  when: es_nodo
+
+- name: Aplicar ya autofs
+  ansible.builtin.meta: flush_handlers

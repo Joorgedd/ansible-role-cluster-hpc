@@ -1,0 +1,27 @@
+# {{ ansible_managed }}
+ClusterName={{ slurm_cluster }}
+SlurmctldHost={{ ldap_servidor }}
+AuthType=auth/munge
+SlurmUser=slurm
+StateSaveLocation=/var/lib/slurm/slurmctld
+SlurmdSpoolDir=/var/lib/slurm/slurmd
+SlurmctldLogFile=/var/log/slurm/slurmctld.log
+SlurmdLogFile=/var/log/slurm/slurmd.log
+ProctrackType=proctrack/linuxproc
+TaskPlugin=task/none
+JobAcctGatherType=jobacct_gather/none
+MpiDefault=none
+SchedulerType=sched/backfill
+SelectType=select/cons_tres
+SelectTypeParameters=CR_Core
+ReturnToService=2
+
+# Nodos (CPU y memoria sacadas de los facts de cada maquina)
+{% for n in groups[cluster_grupo_nodos] %}
+NodeName={{ n }} CPUs={{ hostvars[n].ansible_processor_vcpus | default(1) }} RealMemory={{ ((hostvars[n].ansible_memtotal_mb | default(800)) * slurm_fraccion_memoria) | int }} State=UNKNOWN
+{% endfor %}
+
+# Colas
+{% for c in slurm_colas %}
+PartitionName={{ c.nombre }} Nodes={{ c.nodos }} Default={{ 'YES' if c.defecto else 'NO' }} MaxTime=INFINITE State=UP
+{% endfor %}

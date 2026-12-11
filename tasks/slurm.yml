@@ -1,0 +1,106 @@
+---
+- name: Instalar munge y Slurm en el servidor (slurmctld)
+  ansible.builtin.apt:
+    name: [munge, slurmctld, slurm-client]
+    state: present
+  when: es_servidor
+
+- name: Instalar munge y Slurm en los nodos (slurmd)
+  ansible.builtin.apt:
+    name: [munge, slurmd, slurm-client]
+    state: present
+  when: es_nodo
+
+- name: Clave de munge en el servidor
+  ansible.builtin.command: mungekey --create
+  args:
+    creates: /etc/munge/munge.key
+  when: es_servidor
+
+- name: Leer la clave de munge del servidor
+  ansible.builtin.slurp:
+    src: /etc/munge/munge.key
+  register: clave_munge
+  when: es_servidor
+
+- name: La misma clave de munge en todo el cluster
+  ansible.builtin.copy:
+    dest: /etc/munge/munge.key
+    content: "{{ hostvars[ldap_servidor].clave_munge.content | b64decode }}"
+    owner: munge
+    group: munge
+    mode: "0400"
+  no_log: true
+  notify: [Reiniciar munge, Reiniciar slurmctld, Reiniciar slurmd]
+
+- name: munge arrancado
+  ansible.builtin.systemd:
+    name: munge
+    enabled: true
+    state: started
+
+- name: Directorios de Slurm
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: slurm
+    group: slurm
+    mode: "0755"
+  loop: [/var/lib/slurm, /var/lib/slurm/slurmctld, /var/lib/slurm/slurmd, /var/log/slurm]
+
+- name: Directorio de configuracion de Slurm
+  ansible.builtin.file:
+    path: /etc/slurm
+    state: directory
+    mode: "0755"
+
+- name: slurm.conf (colas {{ slurm_colas | map(attribute='nombre') | join(', ') }})
+  ansible.builtin.template:
+    src: slurm.conf.j2
+    dest: /etc/slurm/slurm.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: [Reiniciar slurmctld, Reiniciar slurmd]
+
+- name: squeue sin recortar el nombre de usuario
+  ansible.builtin.copy:
+    dest: /etc/profile.d/squeue.sh
+    content: |
+      export SQUEUE_FORMAT="%.7i %.12P %.12j %.16u %.2t %.10M %.6D %R"
+    mode: "0644"
+
+- name: Aplicar ya la configuracion de Slurm
+  ansible.builtin.meta: flush_handlers
+
+- name: slurmd arrancado en los nodos
+  ansible.builtin.systemd:
+    name: slurmd
+    enabled: true
+    state: started
+  when: es_nodo
+
+- name: slurmctld arrancado en el servidor
+  ansible.builtin.systemd:
+    name: slurmctld
+    enabled: true
+    state: started
+  when: es_servidor
+
+- name: Esperar a que los nodos se registren y ponerlos en servicio
+  ansible.builtin.shell: |
+    for i in $(seq 1 20); do
+      sinfo -h -N -o "%N %T" | grep -qvE "idle|alloc|mix" || break
+      scontrol update nodename=ALL state=resume >/dev/null 2>&1
+      sleep 3
+    done
+    sinfo
+  register: sinfo
+  changed_when: false
+  failed_when: false
+  when: es_servidor
+
+- name: Estado de las colas
+  ansible.builtin.debug:
+    var: sinfo.stdout_lines
+  when: es_servidor
