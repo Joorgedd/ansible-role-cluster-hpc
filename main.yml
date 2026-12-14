@@ -1,0 +1,47 @@
+---
+- name: Variables de rol de cada maquina
+  ansible.builtin.set_fact:
+    es_servidor: "{{ inventory_hostname in groups[cluster_grupo_servidor] }}"
+    es_nodo: "{{ inventory_hostname in groups[cluster_grupo_nodos] }}"
+
+- name: Desactivar las actualizaciones automaticas (bloquean apt al arrancar)
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  failed_when: false
+
+- name: Esperar a que apt quede libre (unattended-upgrades en marcha)
+  ansible.builtin.shell: |
+    for i in $(seq 1 360); do
+      pgrep -x unattended-upgr >/dev/null || pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || exit 0
+      sleep 5
+    done
+    exit 1
+  changed_when: false
+
+- name: Paquetes base
+  ansible.builtin.apt:
+    name: [ldap-utils, ca-certificates, debconf-utils]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Servidor LDAP
+  ansible.builtin.import_tasks: ldap_servidor.yml
+
+- name: Clientes LDAP
+  ansible.builtin.import_tasks: ldap_cliente.yml
+
+- name: NFS y autofs
+  ansible.builtin.import_tasks: nfs.yml
+
+- name: Usuarios del directorio y SSH sin contrasena
+  ansible.builtin.import_tasks: usuarios.yml
+
+- name: Slurm
+  ansible.builtin.import_tasks: slurm.yml
+
+- name: Environment Modules
+  ansible.builtin.import_tasks: modules.yml
