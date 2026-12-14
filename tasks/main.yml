@@ -15,7 +15,8 @@
 - name: Esperar a que apt quede libre (unattended-upgrades en marcha)
   ansible.builtin.shell: |
     for i in $(seq 1 360); do
-      pgrep -x unattended-upgr >/dev/null || pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || exit 0
+      pgrep -f '[/]usr/bin/unattended-upgrade' >/dev/null || pgrep -f '[a]pt.systemd.daily' >/dev/null ||
+        pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || exit 0
       sleep 5
     done
     exit 1
